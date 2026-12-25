@@ -1,0 +1,15 @@
+{
+  "name": "opencode-prompt-ahead",
+  "version": "0.1.0",
+  "type": "commonjs",
+  "exports": { "./gui-experimental": "./gui/plugin.toml" },
+  "files": ["gui"],
+  "scripts": {
+    "check": "tsc -p gui",
+    "test": "node --test test.mjs"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.6.1",
+    "typescript": "5.9.3"
+  }
+}

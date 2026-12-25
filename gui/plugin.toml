@@ -1,0 +1,17 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "next-prompt"
+name = "Prompt Ahead"
+version = "0.1.0"
+contract = "1.21"
+entry = "init.js"
+description = "Suggests your next message directly in the composer."
+capabilities = ["server-write"]
+
+[[stores]]
+name = "model"
+
+[[stores]]
+name = "depth"
+
+[[stores]]
+name = "shortcut"
