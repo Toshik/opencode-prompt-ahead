@@ -43,6 +43,8 @@ module.exports = plugin.defineWindow(ctx => {
   const model = store.Value("model", String("current"))
   const depth = store.Value("depth", String("2"))
   const shortcut = store.Value("shortcut", String("alt+right"))
+  const automatic = store.Value("automatic", true)
+  const loading = store.Memory("loading", false)
   const shortcuts = [
     { value: "tab", label: "Tab" },
     { value: "right", label: "→" },
@@ -54,6 +56,7 @@ module.exports = plugin.defineWindow(ctx => {
 
   function clear() {
     revision++
+    loading.Set(false)
     if (state.Get().text) composer.ClearGhostText()
     state.Set({ text: "", error: "" })
   }
@@ -63,12 +66,13 @@ module.exports = plugin.defineWindow(ctx => {
   }
 
   /** @param {string} id */
-  async function suggest(id) {
+  async function suggest(id, manual = false) {
     const session = sessions.Routed()
     if (!session || session.id !== id) return
     clear()
     if (!empty() || model.Get() === "off") return
     const ticket = revision
+    loading.Set(true)
     function valid() {
       const active = sessions.Routed()
       return ticket === revision && active?.id === id && active.serverId === session?.serverId && empty()
@@ -82,7 +86,10 @@ module.exports = plugin.defineWindow(ctx => {
       if (!valid()) return
       if (!history.ok || !history.json) throw new Error("Missing history")
       const prompt = makePrompt(history.json.data, Number(depth.Get()))
-      if (!prompt) return
+      if (!prompt) {
+        if (manual) state.Set({ text: "", error: "Wait for an assistant reply before generating a suggestion." })
+        return
+      }
       const result = await server.RequestAsync(
         "POST", "/api/experimental/generate/text",
         { prompt, model: { providerID: selected.providerId, id: selected.modelId } },
@@ -91,11 +98,17 @@ module.exports = plugin.defineWindow(ctx => {
       if (!valid()) return
       if (!result.ok) throw new Error("Generation failed")
       const text = result.json?.data.text.trim()
-      if (!text || text.length > 200 || /[\r\n]|^[!/`]/.test(text)) return
+      if (!text || text.length > 200 || /[\r\n]|^[!/`]/.test(text)) {
+        if (manual) state.Set({ text: "", error: "No usable suggestion. Try again." })
+        return
+      }
       composer.SetGhostText(text, { kind: "suggestion" })
       state.Set({ text, error: "" })
+      if (manual) composer.Focus()
     } catch {
       if (valid()) state.Set({ text: "", error: "No suggestion available. Check the model in Prompt Ahead settings." })
+    } finally {
+      if (ticket === revision) loading.Set(false)
     }
   }
 
@@ -103,12 +116,53 @@ module.exports = plugin.defineWindow(ctx => {
   composer.TextChanged.Connect(clear)
   model.Changed.Connect(clear)
   depth.Changed.Connect(clear)
+  automatic.Changed.Connect(clear)
   server.OnEvent("session.execution.started").Connect(event => {
     if (sessions.Routed()?.id === event.data.sessionID) clear()
   })
   server.OnEvent("session.execution.succeeded").Connect(event => {
-    if (sessions.Routed()?.serverId === event.serverId) return suggest(event.data.sessionID)
+    if (automatic.Get() && sessions.Routed()?.serverId === event.serverId) return suggest(event.data.sessionID)
   })
+
+  /** @param {string} id */
+  function canGenerate(id) {
+    const session = sessions.Routed()
+    return session?.id === id && !session.busy && empty() && !loading.Get() && model.Get() !== "off"
+  }
+
+  /** @param {string} id */
+  function generate(id) {
+    if (canGenerate(id)) return suggest(id, true)
+  }
+
+  function wandLabel() {
+    if (loading.Get()) return "Generating suggestion…"
+    return state.Get().text ? "Regenerate suggestion" : "Generate suggestion"
+  }
+
+  // The composer toolbar and App.Route arrived together in GUI contract 1.22.
+  if (typeof ctx.GetService("App").Route === "function") {
+    ctx.AddSlot({
+      id: "generate", at: "composer.toolbar",
+      render: (_, { sessionId }) => {
+        if (!sessionId || model.Get() === "off") return null
+        const label = wandLabel()
+        return ui.iconButton({
+          icon: "prompt-wand", label, help: label, variant: "ghost",
+          disabled: !canGenerate(sessionId), onPress: () => generate(sessionId),
+        })
+      },
+    })
+  } else {
+    ctx.AddComposerPill({
+      id: "generate",
+      show: ({ sessionId }) => {
+        if (!canGenerate(sessionId) && !loading.Get()) return null
+        return { icon: "prompt-wand", label: wandLabel() }
+      },
+      run: ({ sessionId }) => generate(sessionId),
+    })
+  }
 
   function accept() {
     const { text } = state.Get()
@@ -169,6 +223,14 @@ module.exports = plugin.defineWindow(ctx => {
           options: shortcuts,
           onChange: e => { if (e.value) shortcut.Set(e.value) },
         }),
+        ui.row({ gap: 8 }, [
+          ui.switch({
+            label: "Generate suggestions automatically", checked: automatic.Get(),
+            onChange: e => { if (typeof e.checked === "boolean") automatic.Set(e.checked) },
+          }),
+          ui.text("Generate suggestions automatically"),
+        ]),
+        ui.text("When automatic suggestions are off, use the magic wand in the composer."),
         ui.text("The selected model receives excerpts from your chat. Each request may incur charges."),
       ])
     },

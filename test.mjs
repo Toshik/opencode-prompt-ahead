@@ -5,14 +5,17 @@ import { compileFunction } from "node:vm"
 
 const mocks = {
   "@opencode/plugin": { defineWindow: fn => fn },
-  "@opencode/ui": { col: (_, items) => items, select: o => o, text: t => t },
+  "@opencode/ui": {
+    col: (_, items) => items, row: (_, items) => items, select: o => o,
+    text: t => t, switch: o => o, iconButton: o => o,
+  },
 }
 const module = {}
 const load = compileFunction(readFileSync(new URL("./gui/init.js", import.meta.url), "utf8"), ["module", "require"])
 load(module, id => mocks[id])
 const setup = module.exports
 
-function fixture() {
+function fixture(legacy = false) {
   const signal = () => ({ Connect(fn) { this.fire = fn } })
   const value = (_, v) => ({
     Changed: signal(), Get: () => v, Set(x) { v = x; this.Changed.fire?.(x) },
@@ -28,6 +31,7 @@ function fixture() {
     InsertText(t) { this.input += t }, Focus() {},
   }
   const services = {
+    App: legacy ? {} : { Route() {} },
     Composer: composer, Store: { Value: value, Memory: value },
     Sessions: { Routed: () => session, RoutedChanged: signal() },
     Models: { List: () => [{ providerId: "p", modelId: "fast/v1", name: "Fast" }] },
@@ -45,7 +49,9 @@ function fixture() {
     },
   }
   const ctx = {
-    GetService: k => services[k], AddSlot() {},
+    GetService: k => services[k],
+    AddSlot(s) { if (s.at === "composer.toolbar") this.wand = () => s.render(null, { sessionId: "a" }) },
+    AddComposerPill(p) { this.pill = p },
     commands: [],
     AddCommand(c) { this.commands.push(c) },
     accept() { this.commands.find(c => c.enabled()).run() },
@@ -57,6 +63,55 @@ function fixture() {
   })
   return { ctx, composer, requests, finish, session, services }
 }
+
+test("manual generation and regeneration work with automatic suggestions off", async () => {
+  const { ctx, composer, requests, finish } = fixture()
+  const toggle = ctx.settings()[6][0]
+  assert.equal(toggle.checked, true)
+  toggle.onChange({ checked: false })
+  await finish()
+  assert.equal(requests.length, 0)
+  const wand = ctx.wand()
+  assert.equal(wand.icon, "prompt-wand")
+  const pending = wand.onPress()
+  assert.equal(ctx.wand().disabled, true)
+  await wand.onPress()
+  await pending
+  assert.equal(requests.length, 2)
+  assert.equal(composer.ghost, "Add tests")
+  assert.equal(ctx.wand().label, "Regenerate suggestion")
+  await ctx.wand().onPress()
+  assert.equal(requests.length, 4)
+  assert.equal(composer.input, "")
+  toggle.onChange({ checked: true })
+  await finish()
+  assert.equal(requests.length, 6)
+})
+
+test("manual generation respects drafts, busy sessions and the model opt-out", async () => {
+  const { ctx, session, requests, composer } = fixture()
+  const wand = ctx.wand()
+  composer.input = "draft"
+  assert.equal(ctx.wand().disabled, true)
+  await wand.onPress()
+  assert.equal(composer.input, "draft")
+  composer.input = ""
+  session.busy = true
+  await wand.onPress()
+  session.busy = false
+  ctx.settings()[1].onChange({ value: "off" })
+  assert.equal(ctx.wand(), null)
+  await wand.onPress()
+  assert.equal(requests.length, 0)
+})
+
+test("GUI 1.21 exposes the wand as a composer pill", async () => {
+  const { ctx, composer } = fixture(true)
+  const props = { sessionId: "a" }
+  assert.equal(ctx.pill.show(props).icon, "prompt-wand")
+  await ctx.pill.run(props)
+  assert.equal(composer.ghost, "Add tests")
+})
 
 test("inline preview, bounded context, explicit acceptance", async () => {
   const { ctx, composer, requests, finish } = fixture()

@@ -1,7 +1,8 @@
 # Prompt Ahead
 
 Prompt Ahead suggests your next message in the OpenCode Desktop 2 composer
-after the assistant finishes a reply. It targets GUI contract 1.21 (SDK 2.6.1).
+after the assistant finishes a reply or when you click the magic wand.
+It supports GUI contract 1.21 and later.
 
 ## Installation
 
@@ -27,6 +28,10 @@ Press **Alt + →** or click **Insert suggestion** in the session header to turn
 it into an editable draft. You decide when to send it. To dismiss a suggestion,
 start typing or click **Dismiss**.
 
+Click the **magic wand** in the composer toolbar to request a suggestion or
+replace the current one. On GUI contract 1.21, the wand appears above the
+composer. It works when the session is idle and the input is empty.
+
 ## Settings
 
 Open **Settings → Prompt Ahead**. Your choices persist across restarts.
@@ -37,6 +42,9 @@ Open **Settings → Prompt Ahead**. Your choices persist across restarts.
 - **Accept suggestion shortcut:** Choose Tab, →, Alt + → (default), or Ctrl + →.
   The shortcut works only while a suggestion is visible, the empty composer
   has focus, and no picker is open.
+- **Generate suggestions automatically:** On by default. Turn it off to request
+  suggestions only with the wand. Choosing **Turn off suggestions** in the model
+  menu disables both automatic and manual generation.
 
 ## Privacy and cost
 
